@@ -100,6 +100,7 @@ func (a app) poll() {
 		return
 	}
 	ctx := context.Background()
+	go b.runDigests(ctx)
 	for {
 		var offset int64
 		e := a.db.QueryRow("SELECT COALESCE((SELECT next_id FROM bot_cursor),0)").Scan(&offset)
@@ -182,6 +183,9 @@ func (b bot) handleWithMenu(ctx context.Context, u update, keyboard *[][]button)
 		}
 		return b.tr("Сохранено.", "Saved."), tx.Commit()
 	}
+	if fields := strings.Fields(t); len(fields) > 0 && fields[0] == "/digest" {
+		return b.configureDigest(ctx, chat, fields[1:])
+	}
 	var p Plan
 	if strings.HasPrefix(t, "/shopping ") {
 		p.Query = strings.TrimSpace(strings.TrimPrefix(t, "/shopping "))
@@ -198,7 +202,7 @@ func (b bot) handleWithMenu(ctx context.Context, u update, keyboard *[][]button)
 		_, e := b.db.ExecContext(ctx, "DELETE FROM drafts WHERE chat=$1", chat)
 		return b.tr("Черновик удалён.", "Draft discarded."), e
 	case "/start", "/help", "":
-		return b.tr("Пришлите текст или голосовое. /list — остатки, /shopping — покупки, /expire — сроки, /cancel — отмена.", "Send text or voice. /list inventory, /shopping shopping list, /expire expiring lots, /cancel discard draft."), nil
+		return b.tr("Пришлите текст или голосовое. /list — остатки, /shopping — покупки, /expire — сроки, /digest — ежедневная сводка, /cancel — отмена.", "Send text or voice. /list inventory, /shopping shopping list, /expire expiring lots, /digest daily summary, /cancel discard draft."), nil
 	default:
 		var e error
 		p, e = b.interpret(ctx, t)

@@ -116,3 +116,13 @@ docker compose up -d --build --wait
 ```
 
 Для Whisper включите `--profile voice`. Новые таблицы создаются при старте. Существующим товарам можно назначать пороги постепенно.
+
+## Ежедневная сводка в Telegram / Daily expiry digest (v0.4.0)
+
+В личном чате отправьте `/digest 09:00`, чтобы каждый день получать сводку в 09:00 по Москве (UTC+3). Другая команда с временем меняет расписание. `/digest` показывает настройки, `/digest off` отключает сводку. По умолчанию подписка выключена.
+
+Бот берёт текущие положительные остатки из выборки `/expire`: просроченные партии и партии со сроком в ближайшие семь дней включительно. При пустом списке бот молчит. После простоя он проверяет текущий день, если время отправки уже наступило. Дата попытки сохраняется перед отправкой: перезапуск не дублирует сводку, но при сбое доставки сообщение за этот день может быть пропущено.
+
+**English.** Send `/digest HH:MM` in a private chat to subscribe or change the delivery time (Moscow, UTC+3), `/digest` to view settings, or `/digest off` to unsubscribe. The bot sends at most one nonempty expiry summary per chat per day. Delivery failures may skip that day. No LLM is required.
+
+Для обновления с v0.3.0 сделайте резервную копию PostgreSQL, выполните `git fetch --tags`, `git checkout v0.4.0` и `docker compose up -d --build --wait` в прежнем каталоге с прежними томами и .env. Для Whisper добавьте `--profile voice` после `docker compose`. Таблица настроек создаётся при старте.
