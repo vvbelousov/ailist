@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS events(id text PRIMARY KEY, digest bytea NOT NULL, op
 CREATE TABLE IF NOT EXISTS drafts(chat bigint PRIMARY KEY, id text NOT NULL, ops jsonb NOT NULL);
 CREATE TABLE IF NOT EXISTS replenishment(name text NOT NULL,unit text NOT NULL,minimum numeric NOT NULL CHECK(minimum>=0),target numeric NOT NULL CHECK(target>minimum),PRIMARY KEY(name,unit));
 CREATE TABLE IF NOT EXISTS shopping_menus(chat bigint PRIMARY KEY, version bigint NOT NULL, offers jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS expiry_digests(chat bigint PRIMARY KEY, send_at time, last_day date);
 CREATE TABLE IF NOT EXISTS bot_cursor(singleton boolean PRIMARY KEY DEFAULT TRUE CHECK(singleton), next_id bigint NOT NULL);
 `
 
@@ -155,7 +156,11 @@ func applyTx(ctx context.Context, tx *sql.Tx, b Batch) error {
 	}
 	return nil
 }
-func items(ctx context.Context, db *sql.DB, mode, q string) ([]Item, error) {
+type itemQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func items(ctx context.Context, db itemQuerier, mode, q string) ([]Item, error) {
 	if mode == "" {
 		mode = "list"
 	}
@@ -166,7 +171,7 @@ func items(ctx context.Context, db *sql.DB, mode, q string) ([]Item, error) {
  FROM stock LEFT JOIN replenishment r USING(name,unit) WHERE strpos(lower(name),lower($1))>0`
 	switch mode {
 	case "expire":
-		query += ` AND quantity>0 AND NULLIF(expiry,'')::date<=CURRENT_DATE+7`
+		query += ` AND quantity>0 AND NULLIF(expiry,'')::date<=(now() AT TIME ZONE 'Europe/Moscow')::date+7`
 	case "shopping":
 		query = `SELECT name,unit,
  CASE WHEN min(location)=max(location) THEN min(location) ELSE '' END AS location,
