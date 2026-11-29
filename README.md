@@ -15,7 +15,7 @@ docker compose up -d --build --wait
 
 Откройте http://127.0.0.1:8080 и введите значение APP_TOKEN из .env. Язык переключается в шапке. Для доступа из дома используйте HTTPS reverse proxy на этом же хосте или SSH-туннель. По умолчанию только приложение публикует порт, на loopback. Один экземпляр = одно доверенное домохозяйство, один ключ и общий остаток. PostgreSQL и распознавание речи доступны внутри Compose-сети.
 
-**English.** Run the commands above, open the local URL and sign in with APP_TOKEN from .env. Select EN in the header. Manual entry works immediately. Select a row to update a lot. Set an absolute amount, add, consume or transfer a quantity. Review and confirm. Each combination of name, unit, location and expiry identifies a lot. Shopping shows depleted items with no positive lot of the same name and unit. Expiring includes overdue lots and the next seven days. History shows the latest 100 confirmed batches. For LAN access use HTTPS or an SSH tunnel.
+**English.** Run the commands above, open the local URL and sign in with APP_TOKEN from .env. Select EN in the header. Manual entry works immediately. Select a row to update a lot. Set an absolute amount, add, consume or transfer a quantity. Review and confirm. Each combination of name, unit, location and expiry identifies a lot. Shopping totals all lots with the same name and unit and lists items at or below their reorder level (zero by default). Expiring includes overdue lots and the next seven days. History shows the latest 100 confirmed batches. For LAN access use HTTPS or an SSH tunnel.
 
 ## Локальная модель / Local LLM
 
@@ -95,3 +95,24 @@ docker compose up -d --build --wait
 ```
 
 Если используется локальный Whisper, добавьте `--profile voice` после `docker compose`. Сохраняйте те же каталог проекта, тома и .env. Для этой версии миграция таблиц не требуется.
+
+## Пороги и покупки / Replenishment (v0.3.0)
+
+В разделе **Запасы** нажмите **Порог покупки** рядом с товаром. Введите минимум и цель в единицах этой позиции. Например, порог 1 кг, цель 4 кг. При суммарном остатке 0,5 кг раздел **Купить** и команда Telegram `/shopping` предложат 3,5 кг. При остатке ровно 1 кг предложат 3 кг. Учитываются все места и партии с тем же названием и единицей. Килограммы и граммы считаются отдельно. Кнопка **Снять порог** возвращает правило по умолчанию: показать товар при нулевом остатке.
+
+Нажмите **Купил**, при необходимости исправьте количество в черновике и подтвердите. При покупке 3 кг дома станет 3,5 кг. Новая партия получает пустой срок годности. Если у товара одно место хранения, оно подставляется автоматически, иначе место останется пустым. Место и срок можно указать в веб-черновике. Для товара без цели предлагается редактируемый приход в одну единицу. В Telegram можно сузить список командой `/shopping карто`.
+
+**English.** Set the minimum and target using **Reorder level** beside a stock row. At or below the minimum, the Shopping tab suggests the target minus total stock across locations. Tap **Bought**, edit the actual quantity if needed, then confirm the addition. Both the shopping list and the purchase workflow work without an LLM.
+
+### Обновление с v0.2.0
+
+Запускайте в прежнем каталоге с прежним .env и томами:
+
+```sh
+docker compose exec -T db pg_dump -U ailist -Fc ailist > ailist-before-v0.3.0.dump
+git fetch --tags
+git checkout v0.3.0
+docker compose up -d --build --wait
+```
+
+Для Whisper включите `--profile voice`. Новые таблицы создаются при старте. Существующим товарам можно назначать пороги постепенно.
