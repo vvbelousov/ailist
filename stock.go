@@ -23,6 +23,10 @@ type Op struct {
 	Destination string   `json:"destination,omitempty"`
 }
 type Item struct {
+	Minimum *float64 `json:"minimum,omitempty"`
+	Target  *float64 `json:"target,omitempty"`
+	Buy     *float64 `json:"buy,omitempty"`
+
 	Name     string  `json:"name"`
 	Unit     string  `json:"unit"`
 	Quantity float64 `json:"quantity"`
@@ -79,6 +83,8 @@ const schema = `
 CREATE TABLE IF NOT EXISTS stock(name text NOT NULL, unit text NOT NULL, location text NOT NULL, expiry text NOT NULL, category text NOT NULL, quantity numeric NOT NULL CHECK(quantity>=0), PRIMARY KEY(name,unit,location,expiry));
 CREATE TABLE IF NOT EXISTS events(id text PRIMARY KEY, digest bytea NOT NULL, ops jsonb NOT NULL, created timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS drafts(chat bigint PRIMARY KEY, id text NOT NULL, ops jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS replenishment(name text NOT NULL,unit text NOT NULL,minimum numeric NOT NULL CHECK(minimum>=0),target numeric NOT NULL CHECK(target>minimum),PRIMARY KEY(name,unit));
+CREATE TABLE IF NOT EXISTS shopping_menus(chat bigint PRIMARY KEY, version bigint NOT NULL, offers jsonb NOT NULL);
 CREATE TABLE IF NOT EXISTS bot_cursor(singleton boolean PRIMARY KEY DEFAULT TRUE CHECK(singleton), next_id bigint NOT NULL);
 `
 
@@ -153,15 +159,24 @@ func items(ctx context.Context, db *sql.DB, mode, q string) ([]Item, error) {
 	if mode == "" {
 		mode = "list"
 	}
-	switch mode {
-	case "list", "shopping", "expire":
-	default:
+	if mode != "list" && mode != "expire" && mode != "shopping" {
 		return nil, invalid
 	}
-	rows, err := db.QueryContext(ctx, `SELECT name,unit,location,expiry,category,quantity FROM stock s WHERE strpos(lower(name),lower($1))>0 AND
- (CASE $2 WHEN 'shopping' THEN quantity=0 AND NOT EXISTS(SELECT 1 FROM stock t WHERE t.name=s.name AND t.unit=s.unit AND t.quantity>0)
- WHEN 'expire' THEN quantity>0 AND NULLIF(expiry,'')::date<=CURRENT_DATE+7 ELSE true END)
- ORDER BY name,expiry,location,unit`, q, mode)
+	query := `SELECT name,unit,location,expiry,category,quantity,r.minimum,r.target,NULL::numeric
+ FROM stock LEFT JOIN replenishment r USING(name,unit) WHERE strpos(lower(name),lower($1))>0`
+	switch mode {
+	case "expire":
+		query += ` AND quantity>0 AND NULLIF(expiry,'')::date<=CURRENT_DATE+7`
+	case "shopping":
+		query = `SELECT name,unit,
+ CASE WHEN min(location)=max(location) THEN min(location) ELSE '' END AS location,
+ '' AS expiry,min(category),sum(quantity),r.minimum,r.target,r.target-sum(quantity)
+ FROM stock LEFT JOIN replenishment r USING(name,unit)
+ WHERE strpos(lower(name),lower($1))>0
+ GROUP BY name,unit,r.minimum,r.target
+ HAVING sum(quantity)<=coalesce(r.minimum,0)`
+	}
+	rows, err := db.QueryContext(ctx, query+" ORDER BY name,expiry,location,unit", q)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +184,7 @@ func items(ctx context.Context, db *sql.DB, mode, q string) ([]Item, error) {
 	out := []Item{}
 	for rows.Next() {
 		var x Item
-		if err = rows.Scan(&x.Name, &x.Unit, &x.Location, &x.Expiry, &x.Category, &x.Quantity); err != nil {
+		if err = rows.Scan(&x.Name, &x.Unit, &x.Location, &x.Expiry, &x.Category, &x.Quantity, &x.Minimum, &x.Target, &x.Buy); err != nil {
 			return nil, err
 		}
 		out = append(out, x)

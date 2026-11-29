@@ -123,6 +123,10 @@ func (a app) poll() {
 	}
 }
 func (b bot) handle(ctx context.Context, u update) (string, error) {
+	var keyboard [][]button
+	return b.handleWithMenu(ctx, u, &keyboard)
+}
+func (b bot) handleWithMenu(ctx context.Context, u update, keyboard *[][]button) (string, error) {
 	m := u.Message
 	t := strings.TrimSpace(m.Text)
 	chat := m.Chat.ID
@@ -179,6 +183,10 @@ func (b bot) handle(ctx context.Context, u update) (string, error) {
 		return b.tr("Сохранено.", "Saved."), tx.Commit()
 	}
 	var p Plan
+	if strings.HasPrefix(t, "/shopping ") {
+		p.Query = strings.TrimSpace(strings.TrimPrefix(t, "/shopping "))
+		t = "/shopping"
+	}
 	switch t {
 	case "/list":
 		p.Mode = "list"
@@ -214,6 +222,9 @@ func (b bot) handle(ctx context.Context, u update) (string, error) {
 	rows, e := items(ctx, b.db, p.Mode, p.Query)
 	if e != nil {
 		return "", e
+	}
+	if p.Mode == "shopping" {
+		return b.shoppingMenu(ctx, chat, u.ID, rows, keyboard)
 	}
 	if len(rows) == 0 {
 		return b.tr("Список пуст.", "No matching items."), nil

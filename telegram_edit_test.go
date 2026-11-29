@@ -29,7 +29,7 @@ func TestTelegramDraftCorrection(t *testing.T) {
 	if _, err = db.Exec(schema); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("TRUNCATE stock,events,drafts"); err != nil {
+	if _, err = db.Exec("TRUNCATE stock,events,drafts,replenishment,shopping_menus"); err != nil {
 		t.Fatal(err)
 	}
 	b := bot{app: app{db, "test"}, token: "42:test", users: map[int64]bool{101: true}, en: true}
@@ -136,4 +136,49 @@ func TestTelegramDraftCorrection(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	// Simulate the store trip through Telegram's actual message and callback handlers.
+	if _, e = db.Exec("INSERT INTO replenishment VALUES('potato','kg',1,4) ON CONFLICT DO NOTHING"); e != nil {
+		t.Fatal(e)
+	}
+	if e = apply(ctx, db, Batch{"potato-initial", []Op{{Action: "set", Name: "potato", Unit: "kg", Quantity: qty(.5), Location: "kitchen"}}}); e != nil {
+		t.Fatal(e)
+	}
+	send(`{"update_id":20,"message":{"from":{"id":101},"chat":{"id":101,"type":"private"},"text":"/shopping potato"}}`)
+	if !strings.Contains(sent.Text, "buy 3.5 kg") {
+		t.Fatal(sent.Text)
+	}
+	buy := sent.Markup.Keys[0][0].Data
+	send(fmt.Sprintf(`{"update_id":21,"callback_query":{"id":"buy","from":{"id":101},"message":{"chat":{"id":101,"type":"private"}},"data":%q}}`, buy))
+	if !strings.Contains(sent.Text, "3.5 kg") {
+		t.Fatal(sent.Text)
+	}
+	editPurchase := sent.Markup.Keys[0][0].Data
+	click(editPurchase, 101)
+	prompt = sent.Text
+	reply(22, "potato | 3 | kg")
+	confirmPurchase := sent.Markup.Keys[1][0].Data
+	click(confirmPurchase, 101)
+	click(confirmPurchase, 101)
+	click(buy, 101)
+	if sent.Text != b.stale() {
+		t.Fatal("spent shopping button accepted")
+	}
+	rows, e = items(ctx, db, "shopping", "potato")
+	if e != nil || len(rows) != 0 {
+		t.Fatal(rows, e)
+	}
+	rows, e = items(ctx, db, "list", "potato")
+	if e != nil {
+		t.Fatal(e)
+	}
+	found := false
+	for _, r := range rows {
+		if r.Unit == "kg" {
+			found = r.Quantity == 3.5 && r.Location == "kitchen"
+		}
+	}
+	if !found {
+		t.Fatal(rows)
+	}
+
 }

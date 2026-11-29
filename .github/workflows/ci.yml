@@ -37,12 +37,12 @@ jobs:
           python scripts/browser-smoke.py
           docker compose restart app
           for n in $(seq 1 30); do curl -fsS http://localhost:8080/health && break; sleep 1; done
-          curl -fsS -H "Authorization: Bearer $APP_TOKEN" http://localhost:8080/api/items | python -c 'import json,sys; assert any(x["name"]=="smoke rice" and x["quantity"]==2 for x in json.load(sys.stdin))'
+          curl -fsS -H "Authorization: Bearer $APP_TOKEN" http://localhost:8080/api/items | python -c 'import json,sys; assert any(x["name"]=="smoke rice" and x["quantity"]==5 for x in json.load(sys.stdin))'
       - if: always()
         run: docker compose down -v
   release:
     needs: verify
-    if: github.event_name == 'push' && github.event.head_commit.message == 'release v0.2.0'
+    if: github.event_name == 'push' && github.event.head_commit.message == 'release v0.3.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -50,4 +50,4 @@ jobs:
       - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v0.2.0 --target "$GITHUB_SHA" --title "AIList v0.2.0" --notes-file docs/release-0.2.0.md
+        run: gh release create v0.3.0 --target "$GITHUB_SHA" --title "AIList v0.3.0" --notes-file docs/release-0.3.0.md

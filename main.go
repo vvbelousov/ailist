@@ -63,6 +63,34 @@ func (a app) handler() http.Handler {
 		v, e := items(r.Context(), a.db, r.URL.Query().Get("mode"), r.URL.Query().Get("q"))
 		reply(w, v, e)
 	})
+	api.HandleFunc("POST /api/replenishment", func(w http.ResponseWriter, r *http.Request) {
+		var rule struct {
+			Name    string
+			Unit    string
+			Minimum *float64
+			Target  *float64
+			Remove  bool
+		}
+		if decode(http.MaxBytesReader(w, r.Body, 4096), &rule) != nil {
+			reply(w, nil, invalid)
+			return
+		}
+		name := strings.ToLower(strings.TrimSpace(rule.Name))
+		unit := strings.ToLower(strings.TrimSpace(rule.Unit))
+		if name == "" || unit == "" || len(name) > 240 || len(unit) > 40 {
+			reply(w, nil, invalid)
+			return
+		}
+		var err error
+		if rule.Remove && rule.Minimum == nil && rule.Target == nil {
+			_, err = a.db.ExecContext(r.Context(), "DELETE FROM replenishment WHERE name=$1 AND unit=$2", name, unit)
+		} else if !rule.Remove && rule.Minimum != nil && rule.Target != nil && *rule.Minimum >= 0 && *rule.Target > *rule.Minimum && *rule.Target <= 1e9 {
+			_, err = a.db.ExecContext(r.Context(), `INSERT INTO replenishment VALUES($1,$2,$3,$4) ON CONFLICT(name,unit) DO UPDATE SET minimum=excluded.minimum,target=excluded.target`, name, unit, *rule.Minimum, *rule.Target)
+		} else {
+			err = invalid
+		}
+		reply(w, true, err)
+	})
 	api.HandleFunc("POST /api/apply", func(w http.ResponseWriter, r *http.Request) {
 		var b Batch
 		e := decode(http.MaxBytesReader(w, r.Body, 65536), &b)

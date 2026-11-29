@@ -43,4 +43,18 @@ with sync_playwright() as runtime:
     for name in ("flour", "sausage", "tomatoes", "soap", "potato"):
         quantity = 2 if name == "tomatoes" else 1
         expect(page.get_by_role("button", name=f"{name} Food · pantry {quantity} pcs")).to_be_visible()
+    # Configure a rule for the existing rice lot, then accept a different purchase amount.
+    page.get_by_role("button", name="smoke rice Food 2 kg").locator("xpath=following-sibling::button[1]").click()
+    page.get_by_label("Buy at or below").fill("2")
+    page.get_by_label("Restock to").fill("5.5")
+    page.get_by_role("button", name="Save rule").click()
+    expect(page.get_by_role("button", name="Reorder level · 2 kg")).to_be_visible()
+    page.get_by_role("button", name="Shopping", exact=True).click()
+    expect(page.locator("article").filter(has_text="smoke rice")).to_contain_text("Buy 3.5 kg")
+    page.get_by_role("button", name="Bought", exact=True).click()
+    page.get_by_role("button", name="Edit row 1").click()
+    page.get_by_label("Quantity", exact=True).fill("3")
+    page.get_by_role("button", name="Save row").click()
+    page.get_by_role("button", name="Confirm").click()
+    expect(page.get_by_role("button", name="smoke rice Food 5 kg")).to_be_visible()
     browser.close()

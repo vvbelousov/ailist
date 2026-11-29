@@ -112,6 +112,13 @@ func (b bot) deliver(ctx context.Context, u update) error {
 		// An expired callback acknowledgement must not block subsequent updates.
 		_ = b.rpc(ctx, "answerCallbackQuery", map[string]string{"callback_query_id": c.ID}, nil)
 		fields := strings.Fields(c.Data)
+		if len(fields) == 3 && fields[0] == "buy" {
+			msg, err := b.purchaseDraft(ctx, c.From.ID, u.ID, fields[1], fields[2])
+			if err != nil {
+				return err
+			}
+			return b.sendPreview(ctx, c.From.ID, u.ID, msg, nil)
+		}
 		if len(fields) == 2 && fields[0] == "confirm" {
 			u.Message.Chat.ID = c.From.ID
 			u.Message.Text = "/confirm " + fields[1]
@@ -142,22 +149,27 @@ func (b bot) deliver(ctx context.Context, u update) error {
 	if !b.users[m.From.ID] || m.Chat.Type != "private" || m.Chat.ID != m.From.ID {
 		return nil
 	}
-	msg, e := b.handle(ctx, u)
+	var keyboard [][]button
+	msg, e := b.handleWithMenu(ctx, u, &keyboard)
 	if e != nil {
+		keyboard = nil
 		msg = b.tr("Ошибка. Проверьте остаток или доступность сервиса и повторите запрос.", "Error. Check stock or service availability and retry.")
 	}
+	return b.sendPreview(ctx, m.Chat.ID, u.ID, msg, keyboard)
+}
+func (b bot) sendPreview(ctx context.Context, chat, update int64, msg string, keyboard [][]button) error {
 	rr := []rune(msg)
 	if len(rr) > 3900 {
 		msg = string(rr[:3850]) + b.tr("\n… Полный список в веб-интерфейсе.", "\n… Open the web app for the full list.")
 	}
-	out := map[string]any{"chat_id": m.Chat.ID, "text": msg}
-	id := fmt.Sprintf("tg-%d-%d", m.Chat.ID, u.ID)
+	out := map[string]any{"chat_id": chat, "text": msg}
+	id := fmt.Sprintf("tg-%d-%d", chat, update)
 	if strings.HasSuffix(msg, "\n/confirm "+id+"\n/cancel") {
-		batch, err := readDraft(ctx, b.db, m.Chat.ID, id)
+		batch, err := readDraft(ctx, b.db, chat, id)
 		if err != nil {
 			return err
 		}
-		var keyboard [][]button
+		keyboard = nil
 		for i := range batch.Ops {
 			if i%4 == 0 {
 				keyboard = append(keyboard, nil)
@@ -166,6 +178,8 @@ func (b bot) deliver(ctx context.Context, u update) error {
 			keyboard[row] = append(keyboard[row], button{fmt.Sprintf("✎ %d", i+1), fmt.Sprintf("edit %s %d", id, i+1)})
 		}
 		keyboard = append(keyboard, []button{{b.tr("Подтвердить", "Confirm"), "confirm " + id}})
+	}
+	if len(keyboard) > 0 {
 		out["reply_markup"] = map[string]any{"inline_keyboard": keyboard}
 	}
 	return b.rpc(ctx, "sendMessage", out, nil)

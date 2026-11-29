@@ -36,7 +36,7 @@ func TestHousehold(t *testing.T) {
 	if _, e = db.Exec(schema); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = db.Exec("TRUNCATE stock,events,drafts,bot_cursor"); e != nil {
+	if _, e = db.Exec("TRUNCATE stock,events,drafts,bot_cursor,replenishment,shopping_menus"); e != nil {
 		t.Fatal(e)
 	}
 	a := app{db, "test-household-key"}
@@ -145,4 +145,26 @@ func TestHousehold(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	call("POST", "/api/replenishment", "bad", `{}`, 401)
+	call("POST", "/api/replenishment", a.token, `{"name":"beans","unit":"kg","minimum":1,"target":1}`, 422)
+	call("POST", "/api/replenishment", a.token, `{"name":"beans","unit":"kg","minimum":1,"target":4}`, 200)
+	op = Op{Action: "set", Name: "beans", Unit: "kg", Location: "kitchen", Quantity: qty(.5)}
+	other := op
+	other.Location = "pantry"
+	other.Quantity = qty(2)
+	if e = apply(ctx, db, Batch{"beans-seed", []Op{op, other}}); e != nil {
+		t.Fatal(e)
+	}
+	check("shopping", "beans", 0, 0)
+	other.Quantity = qty(.5)
+	if e = apply(ctx, db, Batch{"beans-boundary", []Op{other}}); e != nil {
+		t.Fatal(e)
+	}
+	lots, e := items(ctx, db, "shopping", "beans")
+	if e != nil || len(lots) != 1 || lots[0].Quantity != 1 || lots[0].Buy == nil || *lots[0].Buy != 3 {
+		t.Fatal(lots, e)
+	}
+	call("POST", "/api/replenishment", a.token, `{"name":"beans","unit":"kg","remove":true}`, 200)
+	check("shopping", "beans", 0, 0)
+
 }

@@ -8,6 +8,7 @@
     expiry: string;
     category: string;
   };
+  type StockRow = Item & { minimum?:number; target?:number; buy?:number };
   type Op = Item & { action: string; destination?: string };
   type Plan = { mode: string; query?: string; question?: string; ops?: Op[] };
   let lang = $state(
@@ -48,8 +49,23 @@
   let tab = $state("list"),
     query = $state(""),
     command = $state(""),
-    rows = $state<Item[]>([]),
+    rows = $state<StockRow[]>([]),
     history = $state<{ at: string; ops: Op[] }[]>([]);
+  let ruleRow = $state<StockRow | null>(null);
+  let minimum = $state<number | undefined>(), target = $state<number | undefined>();
+  function openRule(row: StockRow) {
+    ruleRow = row; minimum = row.minimum; target = row.target;
+  }
+  async function saveRule(remove = false) {
+    if (!ruleRow) return;
+    if (!remove && (minimum == null || target == null || target <= minimum))
+      throw Error(tr("Цель должна быть выше порога.", "Target must exceed the minimum."));
+    await api("replenishment", {name:ruleRow.name, unit:ruleRow.unit, ...(remove ? {remove:true} : {minimum,target})});
+    await refresh();
+  }
+  function bought(row:StockRow) {
+    preview([{...blank(),action:"add",name:row.name,unit:row.unit,location:row.location,category:row.category,quantity:row.buy ?? 1}]);
+  }
   let editing = $state<number | null>(null);
   let manual = $state(false),
     form = $state<Op>(blank()),
@@ -103,6 +119,7 @@
   async function refresh(next = tab) {
     if (next === "history") history = await api("history");
     else rows = await api("items?mode=" + next);
+    ruleRow = null;
     tab = next;
   }
   async function login() {
@@ -155,7 +172,7 @@
   }
   function edit(i: Item) {
     editing = null;
-    form = { ...i, action: "set" };
+    form = { action:"set",name:i.name,unit:i.unit,location:i.location,expiry:i.expiry,category:i.category,quantity:i.quantity };
     manual = true;
     draft = [];
   }
@@ -373,7 +390,15 @@
             )}</small
           >{/if}
         <div class="list">
-          {#each shown as i}<button class="row" onclick={() => edit(i)}
+          {#each shown as i}
+            {#if tab==="shopping"}
+              <article>
+                <b>{i.name}</b>
+                <small>{tr("Остаток", "On hand")} {i.quantity} {i.unit}</small>
+                {#if i.buy != null}<p>{tr("Купить", "Buy")} {i.buy} {i.unit}</p>{/if}
+                <button onclick={() => bought(i)}>{tr("Купил", "Bought")}</button>
+              </article>
+            {:else}<button class="row" onclick={() => edit(i)}
               ><span
                 ><b>{i.name}</b><small
                   >{[label(i.category), i.location, i.expiry]
@@ -381,7 +406,19 @@
                     .join(" · ")}</small
                 ></span
               ><strong>{i.quantity} {i.unit}</strong></button
-            >{:else}<p>{tr("Пока пусто", "No matching items")}</p>{/each}
+            >
+              <button onclick={()=>openRule(i)}>{tr("Порог покупки","Reorder level")}{i.minimum != null ? " · "+i.minimum+" "+i.unit : ""}</button>
+              {#if ruleRow===i}
+                <form class="panel grid" onsubmit={e=>{e.preventDefault();run(()=>saveRule())}}>
+                  <label>{tr("Купить при остатке до","Buy at or below")} ({i.unit})<input type="number" step="any" min="0" max="1000000000" bind:value={minimum} required></label>
+                  <label>{tr("Пополнить до","Restock to")} ({i.unit})<input type="number" step="any" min="0" max="1000000000" bind:value={target} required></label>
+                  <button class="primary">{tr("Сохранить порог","Save rule")}</button>
+                  {#if i.minimum != null}<button type="button" onclick={()=>run(()=>saveRule(true))}>{tr("Снять порог","Remove rule")}</button>{/if}
+                  <button type="button" onclick={()=>ruleRow=null}>{tr("Отмена","Cancel")}</button>
+                </form>
+              {/if}
+            {/if}
+            {:else}<p>{tr("Пока пусто", "No matching items")}</p>{/each}
         </div>{/if}
     </fieldset>{/if}
   {#if busy}<p role="status">
